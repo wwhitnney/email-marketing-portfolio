@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Dial Clock</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dial Clock">
+<meta name="theme-color" content="#f1f1f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE  calm, quiet bedside object
+   IDEA   a watch crown's number wheels seen edge-on: each unit turns past a fixed dot
+   PICTURE three huge dials (hours, minutes, seconds), centres off-screen left, active value big and black
+   COLOUR  pale grey ground, near-black ink, mid-grey for passing numbers, hairline arc; night = same in reverse
+   TYPE    Roboto Mono 700 (slashed zeros) + Inter
+   LAYOUT  landscape: three equal columns filling the screen; portrait: a single prompt to turn sideways */
+:root{color-scheme:light dark;--bg:light-dark(#f1f1f3,#0e0e10);--ink:light-dark(#222224,#f2f2f4);--mute:light-dark(#8e8e93,#6c6c72);--soft:light-dark(#6e6e73,#a1a1a6);--line:light-dark(#cfcfd3,#2e2e33)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.3 Inter,system-ui,-apple-system,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
+.clock{position:fixed;inset:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.col{position:relative;overflow:hidden}
+.wheel{position:absolute;left:var(--cx);top:50%;width:0;height:0;transition:transform .7s cubic-bezier(.22,.9,.3,1)}
+.arc{position:absolute;left:calc(var(--r) * -1);top:calc(var(--r) * -1);width:calc(var(--r) * 2);height:calc(var(--r) * 2);border:1px solid var(--line);border-radius:50%}
+.tick{position:absolute;left:0;top:0;width:0;height:0}
+.tick i{position:absolute;left:calc(var(--r) - 3px);top:-3px;width:6px;height:6px;border-radius:50%;background:var(--mute);transition:transform .5s,background .5s}
+.tick b{position:absolute;left:calc(var(--r) + var(--gap));top:0;transform:translateY(-50%) scale(.5);transform-origin:0 50%;font:700 var(--big)/1 "Roboto Mono",ui-monospace,Menlo,monospace;letter-spacing:-.04em;color:var(--mute);white-space:nowrap;transition:transform .6s cubic-bezier(.22,.9,.3,1),color .5s,opacity .5s}
+.tick.on i{transform:scale(2.2);background:var(--ink)}
+.tick.on b{transform:translateY(-50%) scale(1);color:var(--ink)}
+.tick.far b,.tick.far i{opacity:0}
+.label{position:absolute;top:50%;transform:translateY(-50%);left:var(--lx);right:8px;font-size:clamp(13px,1.9vw,17px);color:var(--soft);transition:opacity .4s}
+.label strong{display:block;font-weight:600;color:var(--ink);font-size:clamp(14px,2.1vw,19px)}
+.hint{position:fixed;inset:0;display:none;place-content:center;justify-items:center;gap:22px;text-align:center;padding:24px}
+.hint svg{width:120px;height:120px}
+.phone{transform-origin:60px 60px;animation:turn 2.8s cubic-bezier(.6,0,.3,1) infinite}
+.hint p{margin:0;font-size:17px;color:var(--soft);max-width:260px}
+.hint p strong{display:block;color:var(--ink);font-size:20px;margin-bottom:4px;font-weight:600}
+.hint .now{font:700 56px/1 "Roboto Mono",ui-monospace,monospace;letter-spacing:-.04em}
+@keyframes turn{0%,25%{transform:rotate(0)}55%,85%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+@media (orientation:portrait) and (max-width:700px){.clock{display:none}.hint{display:grid}}
+@media (prefers-reduced-motion:reduce){.wheel,.tick b,.tick i{transition:none}.phone{animation:none;transform:rotate(-90deg)}}
+</style>
+</head>
+<body>
+<main class="clock" id="clock" aria-live="off">
+  <section class="col" id="c-h" aria-label="Hours"></section>
+  <section class="col" id="c-m" aria-label="Minutes"></section>
+  <section class="col" id="c-s" aria-label="Seconds"></section>
+</main>
+<div class="hint" id="hint">
+  <svg viewBox="0 0 120 120" aria-hidden="true">
+    <g class="phone" fill="none" stroke="currentColor" stroke-width="3">
+      <rect x="38" y="14" width="44" height="92" rx="9"/>
+      <line x1="53" y1="96" x2="67" y2="96" stroke-linecap="round"/>
+    </g>
+  </svg>
+  <div class="now" id="now">10:34</div>
+  <p><strong>Turn your phone sideways</strong>The dial clock fills the screen in landscape. Tap it to switch between 12 and 24 hour.</p>
+</div>
+<script>
+{
+  const pad = n => String(n).padStart(2, '0');
+  const STEP = 24;          // degrees between numbers on a wheel
+  const VISIBLE = 3;        // neighbours shown each side
+  let h24 = false;
+  try { h24 = localStorage.getItem('dial-h24') === '1'; } catch (e) {}
+
+  const units = [
+    { id: 'c-h', n: () => h24 ? 24 : 12, title: 'Hours' },
+    { id: 'c-m', n: () => 60, title: 'Minutes' },
+    { id: 'c-s', n: () => 60, title: 'Seconds' }
+  ];
+
+  const build = u => {
+    const col = document.getElementById(u.id);
+    const count = u.n();
+    const ticks = Array.from({ length: count }, (_, i) => {
+      const v = u.title === 'Hours' && !h24 ? (i === 0 ? 12 : i) : i;
+      return `<div class="tick" style="transform:rotate(${i * STEP}deg)"><i></i><b>${pad(v)}</b></div>`;
+    }).join('');
+    col.innerHTML = `<div class="wheel"><div class="arc"></div>${ticks}</div><div class="label"><strong></strong><span></span></div>`;
+    u.col = col; u.count = count;
+    u.wheel = col.querySelector('.wheel');
+    u.ticks = [...col.querySelectorAll('.tick')];
+    u.lt = col.querySelector('.label strong');
+    u.ls = col.querySelector('.label span');
+    u.idx = null; u.rot = 0;
+  };
+
+  const layout = () => {
+    for (const u of units) {
+      const W = u.col.clientWidth, H = u.col.clientHeight;
+      const r = Math.max(140, H * 0.62);
+      const big = Math.min(W * 0.27, H * 0.24);
+      const gap = Math.max(16, big * 0.32);
+      const arcX = Math.max(14, W * 0.07);
+      const s = u.col.style;
+      s.setProperty('--r', r + 'px');
+      s.setProperty('--cx', (arcX - r) + 'px');
+      s.setProperty('--big', big + 'px');
+      s.setProperty('--gap', gap + 'px');
+      s.setProperty('--lx', (arcX + gap + big * 1.32 + 10) + 'px');
+    }
+  };
+
+  const setIndex = (u, idx) => {
+    if (u.idx === idx) return;
+    if (u.idx === null) u.rot = -idx * STEP;
+    else {
+      let d = (idx - u.idx + u.count) % u.count;   // always turn forward
+      if (d > u.count / 2) d -= u.count;
+      u.rot -= d * STEP;
+    }
+    u.idx = idx;
+    u.wheel.style.transform = `rotate(${u.rot}deg)`;
+    u.ticks.forEach((t, i) => {
+      let d = Math.abs(i - idx); d = Math.min(d, u.count - d);
+      t.classList.toggle('on', d === 0);
+      t.classList.toggle('far', d > VISIBLE);
+    });
+  };
+
+  const tz = (() => {
+    try {
+      return new Intl.DateTimeFormat(undefined, { timeZoneName: 'long' })
+        .formatToParts(new Date()).find(p => p.type === 'timeZoneName').value;
+    } catch (e) { return ''; }
+  })();
+  const part = h => h < 5 ? 'Night' : h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : h < 21 ? 'Evening' : 'Night';
+
+  const tick = () => {
+    const d = new Date();
+    const H = d.getHours(), M = d.getMinutes(), S = d.getSeconds();
+    const hi = h24 ? H : H % 12;
+    setIndex(units[0], hi);
+    setIndex(units[1], M);
+    setIndex(units[2], S);
+    const date = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    units[0].lt.textContent = h24 ? 'Hours' : (H < 12 ? 'Hours AM' : 'Hours PM');
+    units[0].ls.textContent = date;
+    units[1].lt.textContent = 'Minutes';
+    units[1].ls.textContent = `${part(H)}, ${60 - M} min to the hour`;
+    units[2].lt.textContent = 'Seconds';
+    units[2].ls.textContent = tz || (h24 ? '24-hour time' : '12-hour time');
+    document.getElementById('now').textContent = `${pad(h24 ? H : (H % 12 || 12))}:${pad(M)}`;
+    clearTimeout(tick.t);
+    tick.t = setTimeout(tick, 1000 - d.getMilliseconds() + 5);
+  };
+
+  const rebuild = () => { units.forEach(build); layout(); tick(); };
+
+  document.body.addEventListener('click', () => {
+    h24 = !h24;
+    try { localStorage.setItem('dial-h24', h24 ? '1' : '0'); } catch (e) {}
+    rebuild();
+  });
+
+  // Keep the screen awake while the clock is showing (supported on iOS 16.4+).
+  let lock = null;
+  const wake = async () => {
+    try { if ('wakeLock' in navigator && document.visibilityState === 'visible') lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { wake(); tick(); } });
+  wake();
+
+  const ro = new ResizeObserver(layout);
+  ro.observe(document.getElementById('clock'));
+  rebuild();
+}
+</script>
+</body>
+</html>
