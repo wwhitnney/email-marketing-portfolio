@@ -116,8 +116,16 @@ body{background:var(--bg);color:var(--ink);font:16px/1.3 Inter,system-ui,-apple-
 
   const setIndex = (u, idx) => {
     if (u.idx === idx) return;
-    if (u.idx === null) u.rot = -idx * STEP;
-    else {
+    if (u.idx === null) {
+      // First placement: jump straight to the current time, no spin-in.
+      u.rot = -idx * STEP;
+      u.wheel.style.transition = 'none';
+      u.ticks.forEach(t => t.style.transition = 'none');
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        u.wheel.style.transition = '';
+        u.ticks.forEach(t => t.style.transition = '');
+      }));
+    } else {
       let d = (idx - u.idx + u.count) % u.count;   // always turn forward
       if (d > u.count / 2) d -= u.count;
       u.rot -= d * STEP;
